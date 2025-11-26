@@ -6,10 +6,10 @@ type Message struct {
 	Cc          []string          `json:"cc"`
 	Bcc         []string          `json:"bcc"`
 	Subject     string            `json:"subject"`
-	Text        string            `json:"text"`    // plain text body (recommended to always set)
-	HTML        string            `json:"html"`    // optional HTML body
-	Headers     map[string]string `json:"headers"` // extra headers
-	Attachments []Attachment      `json:"attachments"`
+	Text        string            `json:"text"` // plain text body (recommended to always set)
+	HTML        string            // optional HTML body
+	Headers     map[string]string // extra headers
+	Attachments []Attachment
 }
 
 type Attachment struct {

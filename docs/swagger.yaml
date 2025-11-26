@@ -1,0 +1,129 @@
+definitions:
+  sender.Attachment:
+    properties:
+      content_type:
+        type: string
+      data:
+        items:
+          type: integer
+        type: array
+      filename:
+        type: string
+    type: object
+  sender.Message:
+    properties:
+      attachments:
+        items:
+          $ref: '#/definitions/sender.Attachment'
+        type: array
+      bcc:
+        items:
+          type: string
+        type: array
+      cc:
+        items:
+          type: string
+        type: array
+      headers:
+        additionalProperties:
+          type: string
+        description: extra headers
+        type: object
+      html:
+        description: optional HTML body
+        type: string
+      subject:
+        type: string
+      text:
+        description: plain text body (recommended to always set)
+        type: string
+      to:
+        description: required
+        items:
+          type: string
+        type: array
+    type: object
+info:
+  contact: {}
+  description: API for sending emails via SMTP server
+  title: SMTP REST API
+  version: "1.0"
+paths:
+  /api/v1/send-email:
+    post:
+      consumes:
+      - application/json
+      description: Send an email with JSON body
+      parameters:
+      - description: Email message
+        in: body
+        name: message
+        required: true
+        schema:
+          $ref: '#/definitions/sender.Message'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Send email
+      tags:
+      - email
+  /api/v1/send-email-with-file:
+    post:
+      consumes:
+      - multipart/form-data
+      description: Send an email with multipart/form-data containing a file and a
+        JSON message field
+      parameters:
+      - description: Attachment file
+        in: formData
+        name: file
+        required: true
+        type: file
+      - description: Message JSON
+        in: formData
+        name: json
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Send email with attachment
+      tags:
+      - email
+swagger: "2.0"

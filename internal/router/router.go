@@ -4,6 +4,8 @@ import (
 	"github.com/askaroe/go-smtp/internal/handlers"
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
+	swaggerFiles "github.com/swaggo/files"
+	ginSwagger "github.com/swaggo/gin-swagger"
 )
 
 func NewRouter(handler *handlers.Handler) *gin.Engine {
@@ -26,7 +28,7 @@ func NewRouter(handler *handlers.Handler) *gin.Engine {
 		api.POST("/send-email", handler.SendEmail)
 		api.POST("/send-email-with-file", handler.SendEmailWithFile)
 	}
-	// r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
+	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	return r
 }

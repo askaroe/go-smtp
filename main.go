@@ -6,6 +6,8 @@ import (
 	"os/signal"
 	"syscall"
 
+	_ "github.com/askaroe/go-smtp/docs"
+
 	"github.com/askaroe/go-smtp/config"
 	"github.com/askaroe/go-smtp/internal/handlers"
 	"github.com/askaroe/go-smtp/internal/router"
@@ -14,6 +16,9 @@ import (
 	"github.com/askaroe/go-smtp/pkg/utils"
 )
 
+// @title SMTP REST API
+// @version 1.0
+// @description API for sending emails via SMTP server
 func main() {
 	logger := utils.NewLogger("go-smtp")
 	cfg, err := config.GetConfig()
