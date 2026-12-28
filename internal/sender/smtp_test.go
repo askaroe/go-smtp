@@ -303,3 +303,32 @@ func TestSendDoesNotWaitForeverForSilentServer(t *testing.T) {
 		send(t, ctx, time.Minute)
 	})
 }
+
+func TestFromAddress(t *testing.T) {
+	tests := []struct {
+		name, from, envelope, header string
+	}{
+		{"falls back to username", "", "robot@example.com", "<robot@example.com>"},
+		{"from setting", "Reports <reports@example.com>", "reports@example.com", `"Reports" <reports@example.com>`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := &fakeSMTP{}
+			host, port := srv.start(t)
+			s := newTestSender(t, host, port).(*sender)
+			s.cfg.From = tt.from
+
+			err := s.Send(context.Background(), &Message{To: []string{"a@example.com"}, Subject: "Hi", Text: "hello"})
+			<-srv.done
+			if err != nil {
+				t.Fatalf("Send: %v", err)
+			}
+			if !strings.HasPrefix(srv.commands[1], "MAIL FROM:<"+tt.envelope+">") {
+				t.Errorf("envelope sender = %q", srv.commands[1])
+			}
+			if !strings.Contains(srv.data, "From: "+tt.header+"\r\n") {
+				t.Errorf("message = %q, want From: %s", srv.data, tt.header)
+			}
+		})
+	}
+}

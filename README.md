@@ -33,7 +33,8 @@ You need Go 1.24.10 or later and an SMTP account.
    |---|---|
    | `port` | port the API listens on, on all interfaces |
    | `smtp_host`, `smtp_port` | the SMTP server |
-   | `username`, `password` | the mailbox login; `username` is also the From address |
+   | `username`, `password` | the mailbox login |
+   | `from` | the From address, such as `Reports <reports@example.com>`; `username` if left out. The mailbox must be allowed to send from it |
    | `timeout` | time limit for connecting, in nanoseconds; 5 seconds if left out |
 
    After connecting, the API waits up to a minute for each reply from the SMTP server. It also

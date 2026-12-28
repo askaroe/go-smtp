@@ -189,7 +189,10 @@ func checkLineBreaks(msg *Message) error {
 
 // resolveFromAddress determines the From address and validates it.
 func (s *sender) resolveFromAddress(msg *Message) (*mail.Address, error) {
-	from := s.cfg.Username
+	from := s.cfg.From
+	if from == "" {
+		from = s.cfg.Username
+	}
 
 	addr, err := mail.ParseAddress(from)
 	if err != nil {
