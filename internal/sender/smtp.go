@@ -56,6 +56,10 @@ func (s *sender) Send(ctx context.Context, msg *Message) error {
 		return err
 	}
 
+	if err := checkLineBreaks(msg); err != nil {
+		return err
+	}
+
 	// Build MIME message
 	raw, err := buildMIMEMessage(fromAddr, msg)
 	if err != nil {
@@ -132,6 +136,26 @@ func (s *sender) Send(ctx context.Context, msg *Message) error {
 		return fmt.Errorf("smtp quit: %w", err)
 	}
 
+	return nil
+}
+
+// checkLineBreaks refuses line breaks in values that end up in a header.
+// They would let a caller add headers of their own.
+func checkLineBreaks(msg *Message) error {
+	values := []string{msg.Subject}
+	values = append(values, msg.To...)
+	values = append(values, msg.Cc...)
+	for k, v := range msg.Headers {
+		values = append(values, k, v)
+	}
+	for _, att := range msg.Attachments {
+		values = append(values, att.Filename, att.ContentType)
+	}
+	for _, v := range values {
+		if strings.ContainsAny(v, "\r\n") {
+			return fmt.Errorf("line breaks are not allowed in %q", v)
+		}
+	}
 	return nil
 }
 

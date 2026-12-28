@@ -66,7 +66,8 @@ curl localhost:8080/api/v1/send-email-with-file \
 
 A message needs at least one recipient, a subject, and a text or HTML body.
 The API answers 400 when it can't read the request, and 500 when the message is
-incomplete or can't be sent.
+incomplete or can't be sent. Line breaks in the subject, addresses, headers or file names are
+refused, because they could be used to add headers.
 
 ## Structure
 

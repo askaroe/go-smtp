@@ -229,3 +229,31 @@ func TestNewSMTPSender(t *testing.T) {
 		t.Errorf("default timeout = %v, want 5s", cfg.Timeout)
 	}
 }
+
+func TestSendRefusesLineBreaksInHeaders(t *testing.T) {
+	const bad = "x\r\nReply-To: other@example.com"
+	valid := func() *Message {
+		return &Message{To: []string{"a@example.com"}, Subject: "Hi", Text: "two\r\nlines are fine here"}
+	}
+	s := newTestSender(t, "127.0.0.1", "1") // nothing listens here
+
+	for name, change := range map[string]func(*Message){
+		"subject":         func(m *Message) { m.Subject = bad },
+		"bare line feed":  func(m *Message) { m.Subject = "x\nReply-To: other@example.com" },
+		"To":              func(m *Message) { m.To = []string{bad} },
+		"Cc":              func(m *Message) { m.Cc = []string{bad} },
+		"header name":     func(m *Message) { m.Headers = map[string]string{bad: "v"} },
+		"header value":    func(m *Message) { m.Headers = map[string]string{"X-Test": bad} },
+		"attachment name": func(m *Message) { m.Attachments = []Attachment{{Filename: bad, Data: []byte("x")}} },
+		"attachment type": func(m *Message) { m.Attachments = []Attachment{{ContentType: bad, Data: []byte("x")}} },
+	} {
+		msg := valid()
+		change(msg)
+		if err := s.Send(context.Background(), msg); err == nil || !strings.Contains(err.Error(), "line breaks") {
+			t.Errorf("%s: err = %v, want it refused", name, err)
+		}
+	}
+	if err := s.Send(context.Background(), valid()); err == nil || !strings.Contains(err.Error(), "smtp dial") {
+		t.Errorf("line breaks in the body should be allowed: %v", err)
+	}
+}
