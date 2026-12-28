@@ -38,6 +38,9 @@ You need Go 1.24.10 or later and an SMTP account.
    | `username`, `password` | the mailbox login; `username` is also the From address |
    | `timeout` | time limit for connecting, in nanoseconds; 5 seconds if left out |
 
+   After connecting, the API waits up to a minute for each reply from the SMTP server. It also
+   stops if the client closes the request.
+
 2. Start the server:
 
    ```bash
@@ -100,8 +103,6 @@ certificates that the system trusts.
 
 - **The API has no authentication.** Anyone who can reach it can send email from the configured
   account, so run it only on a network you trust.
-- **The timeout covers connecting only.** A server that accepts the connection and then goes
-  silent can hold a request open.
 - **Encryption depends on the server.** If it offers neither STARTTLS nor a login, the message is
   sent unencrypted.
 - **Upload size is not limited**, and files are held in memory.

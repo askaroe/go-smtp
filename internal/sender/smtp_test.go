@@ -257,3 +257,38 @@ func TestSendRefusesLineBreaksInHeaders(t *testing.T) {
 		t.Errorf("line breaks in the body should be allowed: %v", err)
 	}
 }
+
+func TestSendDoesNotWaitForeverForSilentServer(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0") // connects, but never says anything
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	host, port, _ := net.SplitHostPort(ln.Addr().String())
+	msg := &Message{To: []string{"a@example.com"}, Subject: "Hi", Text: "hello"}
+
+	send := func(t *testing.T, ctx context.Context, replyTimeout time.Duration) {
+		t.Helper()
+		s := newTestSender(t, host, port).(*sender)
+		s.replyTimeout = replyTimeout
+		done := make(chan error, 1)
+		go func() { done <- s.Send(ctx, msg) }()
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Error("expected an error")
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("still waiting for the server")
+		}
+	}
+
+	t.Run("reply timeout", func(t *testing.T) {
+		send(t, context.Background(), 50*time.Millisecond)
+	})
+	t.Run("caller gives up", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		defer cancel()
+		send(t, ctx, time.Minute)
+	})
+}

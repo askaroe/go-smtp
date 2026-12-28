@@ -23,6 +23,30 @@ type Sender interface {
 // Sender is an implementation of Sender using SMTP with STARTTLS.
 type sender struct {
 	cfg *config.Config
+	// replyTimeout limits each wait for the server. It is longer than the dial
+	// timeout because servers may scan a message before they accept it.
+	replyTimeout time.Duration
+}
+
+// timeoutConn gives every read and write its own deadline, so a large message
+// can take as long as it needs while a silent server cannot block forever.
+type timeoutConn struct {
+	net.Conn
+	timeout time.Duration
+}
+
+func (c timeoutConn) Read(b []byte) (int, error) {
+	if err := c.SetReadDeadline(time.Now().Add(c.timeout)); err != nil {
+		return 0, err
+	}
+	return c.Conn.Read(b)
+}
+
+func (c timeoutConn) Write(b []byte) (int, error) {
+	if err := c.SetWriteDeadline(time.Now().Add(c.timeout)); err != nil {
+		return 0, err
+	}
+	return c.Conn.Write(b)
 }
 
 // NewSMTPSender creates a new SMTPSender with the given config.
@@ -36,7 +60,7 @@ func NewSMTPSender(cfg *config.Config) (Sender, error) {
 	if cfg.Timeout == 0 {
 		cfg.Timeout = 5 * time.Second
 	}
-	return &sender{cfg: cfg}, nil
+	return &sender{cfg: cfg, replyTimeout: time.Minute}, nil
 }
 
 // Send sends the email via SMTP with STARTTLS.
@@ -84,7 +108,11 @@ func (s *sender) Send(ctx context.Context, msg *Message) error {
 	}
 	defer conn.Close()
 
-	client, err := smtp.NewClient(conn, s.cfg.SmtpHost)
+	// Stop waiting for the server when the caller gives up.
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
+
+	client, err := smtp.NewClient(timeoutConn{conn, s.replyTimeout}, s.cfg.SmtpHost)
 	if err != nil {
 		return fmt.Errorf("smtp new client: %w", err)
 	}
