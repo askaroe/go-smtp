@@ -106,7 +106,6 @@ func (f *fakeSMTP) received(prefix string) int {
 func newTestSender(t *testing.T, host, port string) Sender {
 	t.Helper()
 	s, err := NewSMTPSender(&config.Config{
-		Host: "localhost", Port: "8080",
 		SmtpConfig: config.SmtpConfig{
 			SmtpHost: host, SmtpPort: port,
 			Username: "robot@example.com", Password: "example-pass", Timeout: 2 * time.Second,
@@ -218,15 +217,27 @@ func TestSendHonoursCancelledContext(t *testing.T) {
 }
 
 func TestNewSMTPSender(t *testing.T) {
-	if _, err := NewSMTPSender(&config.Config{Host: "localhost", Port: "8080"}); err == nil {
-		t.Error("missing credentials should fail")
-	}
-	cfg := &config.Config{Host: "localhost", Port: "8080", SmtpConfig: config.SmtpConfig{Username: "u", Password: "p"}}
+	valid := config.SmtpConfig{SmtpHost: "smtp.example.com", SmtpPort: "587", Username: "u", Password: "p"}
+
+	cfg := &config.Config{SmtpConfig: valid}
 	if _, err := NewSMTPSender(cfg); err != nil {
 		t.Fatal(err)
 	}
 	if cfg.Timeout != 5*time.Second {
 		t.Errorf("default timeout = %v, want 5s", cfg.Timeout)
+	}
+
+	for name, clear := range map[string]func(*config.SmtpConfig){
+		"smtp_host": func(c *config.SmtpConfig) { c.SmtpHost = "" },
+		"smtp_port": func(c *config.SmtpConfig) { c.SmtpPort = "" },
+		"username":  func(c *config.SmtpConfig) { c.Username = "" },
+		"password":  func(c *config.SmtpConfig) { c.Password = "" },
+	} {
+		c := valid
+		clear(&c)
+		if _, err := NewSMTPSender(&config.Config{Host: "localhost", Port: "8080", SmtpConfig: c}); err == nil {
+			t.Errorf("missing %s should fail", name)
+		}
 	}
 }
 

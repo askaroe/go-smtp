@@ -51,7 +51,7 @@ func (c timeoutConn) Write(b []byte) (int, error) {
 
 // NewSMTPSender creates a new SMTPSender with the given config.
 func NewSMTPSender(cfg *config.Config) (Sender, error) {
-	if cfg.Host == "" || cfg.Port == "" {
+	if cfg.SmtpHost == "" || cfg.SmtpPort == "" {
 		return nil, fmt.Errorf("smtp host and port are required")
 	}
 	if cfg.Username == "" || cfg.Password == "" {

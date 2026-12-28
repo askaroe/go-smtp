@@ -32,6 +32,10 @@ func main() {
 		logger.Fatalf("failed to get config: %v", err)
 	}
 
+	if cfg.Port == "" {
+		logger.Fatal("port is required")
+	}
+
 	smtpSender, err := sender.NewSMTPSender(cfg)
 	if err != nil {
 		logger.Fatalf("failed to create SMTP sender: %v", err)

@@ -20,7 +20,6 @@ You need Go 1.24.10 or later and an SMTP account.
 
    ```json
    {
-     "host": "localhost",
      "port": "8080",
      "smtp_host": "smtp.office365.com",
      "smtp_port": "587",
@@ -32,8 +31,7 @@ You need Go 1.24.10 or later and an SMTP account.
 
    | Field | Meaning |
    |---|---|
-   | `host` | must not be empty, but the API always listens on all interfaces |
-   | `port` | port the API listens on |
+   | `port` | port the API listens on, on all interfaces |
    | `smtp_host`, `smtp_port` | the SMTP server |
    | `username`, `password` | the mailbox login; `username` is also the From address |
    | `timeout` | time limit for connecting, in nanoseconds; 5 seconds if left out |
