@@ -1,0 +1,231 @@
+package sender
+
+import (
+	"bufio"
+	"context"
+	"crypto/tls"
+	"fmt"
+	"net"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/askaroe/go-smtp/config"
+)
+
+// fakeSMTP is a minimal SMTP server that serves one connection and records what it receives.
+type fakeSMTP struct {
+	extensions []string // offered in the EHLO reply, such as STARTTLS
+	rejectRcpt string   // recipient to refuse
+	cert       *tls.Certificate
+
+	commands []string
+	data     string
+	done     chan struct{} // closed when the connection ends
+}
+
+func (f *fakeSMTP) start(t *testing.T) (host, port string) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	f.done = make(chan struct{})
+	go func() {
+		defer close(f.done)
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+		f.serve(conn)
+	}()
+	host, port, _ = net.SplitHostPort(ln.Addr().String())
+	return host, port
+}
+
+func (f *fakeSMTP) serve(conn net.Conn) {
+	r := bufio.NewReader(conn)
+	fmt.Fprint(conn, "220 test ESMTP\r\n")
+	for {
+		line, err := r.ReadString('\n')
+		if err != nil {
+			return
+		}
+		line = strings.TrimSpace(line)
+		f.commands = append(f.commands, line)
+		verb, _, _ := strings.Cut(strings.ToUpper(line), " ")
+		switch {
+		case verb == "EHLO":
+			fmt.Fprint(conn, "250-test\r\n")
+			for _, e := range f.extensions {
+				fmt.Fprintf(conn, "250-%s\r\n", e)
+			}
+			fmt.Fprint(conn, "250 OK\r\n")
+		case verb == "STARTTLS":
+			fmt.Fprint(conn, "220 ready\r\n")
+			_ = tls.Server(conn, &tls.Config{Certificates: []tls.Certificate{*f.cert}}).Handshake()
+			return
+		case verb == "RCPT" && f.rejectRcpt != "" && strings.Contains(line, f.rejectRcpt):
+			fmt.Fprint(conn, "550 no such user\r\n")
+		case verb == "DATA":
+			fmt.Fprint(conn, "354 go ahead\r\n")
+			for {
+				l, err := r.ReadString('\n')
+				if err != nil {
+					return
+				}
+				if l == ".\r\n" {
+					break
+				}
+				f.data += l
+			}
+			fmt.Fprint(conn, "250 queued\r\n")
+		case verb == "QUIT":
+			fmt.Fprint(conn, "221 bye\r\n")
+			return
+		default:
+			fmt.Fprint(conn, "250 OK\r\n")
+		}
+	}
+}
+
+func (f *fakeSMTP) received(prefix string) int {
+	n := 0
+	for _, c := range f.commands {
+		if strings.HasPrefix(strings.ToUpper(c), prefix) {
+			n++
+		}
+	}
+	return n
+}
+
+func newTestSender(t *testing.T, host, port string) Sender {
+	t.Helper()
+	s, err := NewSMTPSender(&config.Config{
+		Host: "localhost", Port: "8080",
+		SmtpConfig: config.SmtpConfig{
+			SmtpHost: host, SmtpPort: port,
+			Username: "robot@example.com", Password: "example-pass", Timeout: 2 * time.Second,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// The fake server offers neither STARTTLS nor AUTH, so this covers the envelope and the
+// message. The sender only trusts system certificates, so TLS login needs a real server.
+func TestSendDeliversToEveryRecipient(t *testing.T) {
+	srv := &fakeSMTP{}
+	host, port := srv.start(t)
+
+	err := newTestSender(t, host, port).Send(context.Background(), &Message{
+		To: []string{"a@example.com"}, Cc: []string{"b@example.com"}, Bcc: []string{"c@example.com"},
+		Subject: "Hi", Text: "hello\n.\nafter a lone dot",
+	})
+	<-srv.done
+	if err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	if !strings.HasPrefix(srv.commands[1], "MAIL FROM:<robot@example.com>") {
+		t.Errorf("sender = %q", srv.commands[1])
+	}
+	for _, rcpt := range []string{"a", "b", "c"} {
+		if srv.received(strings.ToUpper("RCPT TO:<"+rcpt+"@example.com>")) != 1 {
+			t.Errorf("%s@example.com missing from %q", rcpt, srv.commands)
+		}
+	}
+	if !strings.Contains(srv.data, "Subject: Hi\r\n") || !strings.Contains(srv.data, "after a lone dot") {
+		t.Errorf("message = %q", srv.data)
+	}
+	if strings.Contains(srv.data, "c@example.com") {
+		t.Error("Bcc recipient is visible in the message")
+	}
+}
+
+func TestSendRefusesPasswordWithoutTLS(t *testing.T) {
+	srv := &fakeSMTP{extensions: []string{"AUTH LOGIN"}}
+	host, port := srv.start(t)
+
+	err := newTestSender(t, host, port).Send(context.Background(), &Message{To: []string{"a@example.com"}, Subject: "Hi", Text: "hello"})
+	<-srv.done
+	if err == nil || !strings.Contains(err.Error(), "smtp auth") {
+		t.Errorf("err = %v, want an auth error", err)
+	}
+	if srv.received("AUTH") != 0 || srv.received("MAIL") != 0 {
+		t.Errorf("client carried on: %q", srv.commands)
+	}
+}
+
+func TestSendRejectsUntrustedCertificate(t *testing.T) {
+	https := httptest.NewTLSServer(nil) // only used for its self-signed certificate
+	cert := https.TLS.Certificates[0]
+	https.Close()
+
+	srv := &fakeSMTP{extensions: []string{"STARTTLS", "AUTH LOGIN"}, cert: &cert}
+	host, port := srv.start(t)
+
+	err := newTestSender(t, host, port).Send(context.Background(), &Message{To: []string{"a@example.com"}, Subject: "Hi", Text: "hello"})
+	<-srv.done
+	if err == nil || !strings.Contains(err.Error(), "smtp starttls") {
+		t.Errorf("err = %v, want a STARTTLS error", err)
+	}
+}
+
+func TestSendStopsWhenRecipientIsRefused(t *testing.T) {
+	srv := &fakeSMTP{rejectRcpt: "nobody@example.com"}
+	host, port := srv.start(t)
+
+	err := newTestSender(t, host, port).Send(context.Background(), &Message{
+		To: []string{"a@example.com", "nobody@example.com"}, Subject: "Hi", Text: "hello",
+	})
+	<-srv.done
+	if err == nil || !strings.Contains(err.Error(), "nobody@example.com") {
+		t.Errorf("err = %v, want it to name the refused recipient", err)
+	}
+	if srv.received("DATA") != 0 {
+		t.Error("message was sent anyway")
+	}
+}
+
+func TestSendValidatesBeforeConnecting(t *testing.T) {
+	s := newTestSender(t, "127.0.0.1", "1") // nothing listens here
+	for name, msg := range map[string]*Message{
+		"nil message":   nil,
+		"no recipients": {Subject: "Hi", Text: "hello"},
+		"no subject":    {To: []string{"a@example.com"}, Text: "hello"},
+		"no body":       {To: []string{"a@example.com"}, Subject: "Hi"},
+	} {
+		err := s.Send(context.Background(), msg)
+		if err == nil || strings.Contains(err.Error(), "smtp dial") {
+			t.Errorf("%s: err = %v, want a validation error", name, err)
+		}
+	}
+}
+
+func TestSendHonoursCancelledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := newTestSender(t, "127.0.0.1", "1").Send(ctx, &Message{To: []string{"a@example.com"}, Subject: "Hi", Text: "hello"})
+	if err == nil || !strings.Contains(err.Error(), "smtp dial") {
+		t.Errorf("err = %v, want a dial error", err)
+	}
+}
+
+func TestNewSMTPSender(t *testing.T) {
+	if _, err := NewSMTPSender(&config.Config{Host: "localhost", Port: "8080"}); err == nil {
+		t.Error("missing credentials should fail")
+	}
+	cfg := &config.Config{Host: "localhost", Port: "8080", SmtpConfig: config.SmtpConfig{Username: "u", Password: "p"}}
+	if _, err := NewSMTPSender(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Timeout != 5*time.Second {
+		t.Errorf("default timeout = %v, want 5s", cfg.Timeout)
+	}
+}
